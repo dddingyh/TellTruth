@@ -103,8 +103,8 @@ ${l.glasses ? '<g fill="#fff" fill-opacity=".22" stroke="#2a0b18" stroke-width="
 // asked[i] 是第 i 轮选了哪题；said 是当前题已说完几个人；phase: ask | talk | accuse | done
 let S;
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const fresh = n => ({ n, order: shuffle(CASES[n].people.map(p => p.id)), flip: CASES[n].rounds.map(() => Math.random() < .5), asked: [], said: 0, phase: 'ask', who: null, line: null });
-const C = () => CASES[S.n], P = id => C().people.find(p => p.id === id), Q = i => C().rounds[i][S.asked[i]];
+const fresh = n => ({ n, id: CASES[n].id, order: shuffle(CASES[n].people.map(p => p.id)), flip: CASES[n].rounds.map(() => Math.random() < .5), asked: [], said: 0, phase: 'ask', who: null, line: null });
+const C = () => CASES[S.n], tag = () => C().tag || '假的', P = id => C().people.find(p => p.id === id), Q = i => C().rounds[i][S.asked[i]];
 let timer;
 
 function talk() {
@@ -127,11 +127,11 @@ function draw() {
   $('no').textContent = `第 ${S.n + 1} 案，共 ${CASES.length} 案`;
   $('score').textContent = score.played ? `审了 ${score.played} 案，抓对 ${score.right}，铁证 ${score.proof}` : '';
   $('title').textContent = c.title;
-  $('sub').textContent = done ? c.truth : '三个真的，一个假的。问三个问题，把假的找出来。';
+  $('sub').textContent = done ? c.truth : (c.intro || '三个真的，一个假的。') + '问三个问题，把这个人找出来。';
   const lit = done ? c.fake : talking ? S.order[S.said] : S.who;
   $('line').className = lit ? 'dim' : '';
   $('line').innerHTML = S.order.map(id => { const p = P(id), caught = done && id === c.fake;
-    return `<button class="p ${id === lit ? 'on' : ''} ${caught ? 'caught' : ''}" id="p-${id}" data-who="${id}" ${acc ? `aria-pressed="${id === S.who}"` : 'disabled'}>${face(p.look, id, talking && id === lit, caught)}<b>${p.name}</b><i>${caught ? '假的' : p.job}</i></button>`; }).join('');
+    return `<button class="p ${id === lit ? 'on' : ''} ${caught ? 'caught' : ''}" id="p-${id}" data-who="${id}" ${acc ? `aria-pressed="${id === S.who}"` : 'disabled'}>${face(p.look, id, talking && id === lit, caught)}<b>${p.name}</b><i>${caught ? tag() : p.job}</i></button>`; }).join('');
 
   let h = '';
   if (S.phase === 'ask') {
@@ -140,13 +140,13 @@ function draw() {
       <div class="pick">${ix.map(i => `<button data-ask="${i}" id="ask-${i}">${c.rounds[r][i].q}</button>`).join('')}</div>`;
   } else if (talking) h = `<button class="go" id="skip" data-skip>直接看完四个人的回答</button>`;
   else if (acc) {
-    h = `<h2>${S.who ? `${P(S.who).name}哪句话露馅了？` : '谁是假的？点台上的人'}</h2>`;
+    h = `<h2>${S.who ? `${P(S.who).name}哪句话露馅了？` : `谁是${tag()}？点台上的人`}</h2>`;
     if (S.who) h += `<div class="pick">${[0, 1, 2].map(i => `<button data-line="${i}" id="line-${i}" class="${S.line === i ? 'on' : ''}" aria-pressed="${S.line === i}">${Q(i).a[S.who]}</button>`).join('')}</div>
-      <button class="go" id="judge" data-judge ${S.line === null ? 'disabled' : ''}>宣判：${P(S.who).name}是假的</button>`;
+      <button class="go" id="judge" data-judge ${S.line === null ? 'disabled' : ''}>就是${P(S.who).name}，${tag()}</button>`;
     else h += '<p>可以先往下翻，对比三轮的回答。</p>';
   } else {
     const right = S.who === c.fake, proof = right && Q(S.line).flaw;
-    h = `<h2>${proof ? '铁证，抓得漂亮' : right ? '人抓对了，证据没找对' : `冤枉了${P(S.who).name}，假的是${P(c.fake).name}`}</h2>
+    h = `<h2>${proof ? '铁证，抓得漂亮' : right ? '人抓对了，证据没找对' : `认错了，${tag()}是${P(c.fake).name}`}</h2>
       <p>${proof ? '你指的那句话，正是说不通的地方。' : right ? '你指的那句话本身没毛病，真正的破绽标在下面。' : '破绽标在下面，看看是不是本来能发现。'}</p>
       <button class="go" id="next" data-next>${S.n + 1 < CASES.length ? '审下一案' : '从第一案重来'}</button>`;
   }
@@ -179,7 +179,7 @@ document.addEventListener('click', e => {
   if (b.id) $(b.id)?.focus({ preventScroll: true });
 });
 
-const start = d => { S = d?.S && CASES[d.S.n] ? d.S : fresh(0); draw(); talk(); };
+const start = d => { S = d?.S && CASES[d.S.n]?.id === d.S.id ? d.S : fresh(0); draw(); talk(); };
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ S }));
 if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
