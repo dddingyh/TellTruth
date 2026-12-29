@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>谁是假的</title>
+<meta name="claude:search" content="A single-player deduction game in Chinese. Four illustrated characters on a red-curtained stage claim the same experience and one is lying. The player picks three questions, compares the answers, accuses one person and points to the line that gave them away. Similar to To Tell the Truth, Odd Man Out, social deduction.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap">
+<style>
+:root{--red:#c4213c;--deep:#8f1230;--ink:#2a0b18;--paper:#fff6ee;--blush:#f9d9d2;--hot:#e4f24a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color-scheme:light;background:var(--paper);color:var(--ink);font:16px/1.6 "PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:start}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+h1,h2{font-family:"ZCOOL KuaiLe","PingFang SC","Microsoft YaHei",sans-serif;font-weight:400;line-height:1.1;margin:0;text-wrap:balance}
+#stage{position:relative;background:repeating-linear-gradient(90deg,#a9172f 0 14px,var(--red) 30px 44px,#d8324c 52px,#a9172f 68px);padding:20px 16px 0;overflow:hidden}
+#stage::after{content:"";position:absolute;inset:auto 0 0;height:34px;background:var(--deep)}
+#stage>*{position:relative;z-index:1;max-width:820px;margin-inline:auto}
+#bar{display:flex;justify-content:space-between;gap:12px;color:#fff;font-size:14px}
+h1{color:#fff;font-size:clamp(32px,7vw,52px);text-align:center;padding:14px 0 6px}
+#sub{color:#fff;text-align:center;margin:0 auto 12px;max-width:34em}
+#line{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(4px,2vw,20px);align-items:end}
+.p{display:block;width:100%;text-align:center;transition:transform .2s,opacity .2s}
+.p:disabled{cursor:default;color:inherit}
+.p svg{display:block;width:100%;height:auto}
+.p b,.p i{display:block;background:var(--paper);font-style:normal}
+.p b{border-radius:8px 8px 0 0;padding-top:8px;font-size:18px;line-height:1.2}
+.p i{font-size:13px;line-height:1.3;padding:3px 3px 12px;min-height:50px}
+.p.on{transform:translateY(-6px)}.p.on b,.p.on i{background:var(--hot)}
+.dim .p:not(.on) svg{filter:brightness(.72)}.dim .p:not(.on) :is(b,i){background:#e8cfc8}
+.p.caught b,.p.caught i{background:var(--ink);color:#fff}
+main{max-width:820px;margin:auto;padding:24px 16px 56px}
+h2{font-size:28px;margin-bottom:12px}
+.pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.pick button,.go{background:var(--red);color:#fff;border-radius:12px;padding:16px 18px;min-height:56px;font-size:17px;line-height:1.45}
+.pick button:hover,.go:hover{background:var(--deep)}
+.pick button.on{background:var(--ink);color:var(--hot)}
+.go{display:block;margin-top:16px;text-align:center;width:100%}
+.go:disabled{background:var(--blush);color:#7a4a50;cursor:default}
+.q{margin-top:28px}.q h3{margin:0 0 6px;font-size:18px;line-height:1.4}
+.q dl{margin:0}.q div{display:grid;grid-template-columns:3.6em 1fr;padding:10px;border-top:1px solid #eac4bd}
+dt{font-weight:700}dd{margin:0}
+.q div.hi{background:var(--hot)}.q div.lie{background:var(--blush)}
+.why{grid-column:2;margin:6px 0 0;font-size:15px}.why b{color:var(--red)}
+#act p{margin:0 0 12px}
+@media(max-width:480px){.p b{font-size:16px}.q div{padding-inline:6px}}
+@media(prefers-reduced-motion:reduce){.p{transition:none}}
+</style>
+</head>
+<body>
+<header id="stage">
+  <div id="bar"><span id="no"></span><span id="score"></span></div>
+  <h1 id="title">谁是假的</h1>
+  <p id="sub"></p>
+  <div id="line"></div>
+</header>
+<main>
+  <section id="act" aria-live="polite"></section>
+  <section id="log"></section>
+</main>
+<script src="cases.js"></script>
+<script>
+{
+const $ = i => document.getElementById(i);
+const KEY = 'telltruth-score';
+let score = { played: 0, right: 0, proof: 0 };
+try { score = { ...score, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
+
+// ---- 人物立绘 ----
+const BACK = {
+  bob: '<path d="M27 58C24 18 96 18 93 58L95 88Q60 98 25 88Z"/>',
+  long: '<path d="M26 58C22 14 98 14 94 58L100 118H20Z"/>',
+  pony: '<path d="M80 30C112 24 112 70 98 92C98 70 92 56 82 50Z"/>',
+  bun: '<circle cx="60" cy="15" r="13"/>'
+};
+const FRONT = {
+  short: '<path d="M31 54C26 18 94 16 89 54C84 42 78 38 70 36C56 42 40 38 31 54Z"/>',
+  bob: '<path d="M30 60C24 10 96 10 90 60C86 46 80 40 72 34C60 46 40 42 30 60Z"/>',
+  buzz: '<path d="M32 48C32 20 88 20 88 48C78 36 42 36 32 48Z"/>',
+  pony: '<path d="M31 54C28 18 92 18 89 54C82 36 66 34 58 32C48 36 36 40 31 54Z"/>',
+  thin: '<path d="M31 60C27 42 34 32 42 30C35 40 35 48 34 60ZM89 60C93 42 86 32 78 30C85 40 85 48 86 60Z"/><path d="M42 30C52 22 70 22 78 30C68 27 54 28 42 30Z"/>',
+  curl: '<g><circle cx="36" cy="40" r="10"/><circle cx="46" cy="29" r="12"/><circle cx="61" cy="25" r="13"/><circle cx="76" cy="30" r="12"/><circle cx="85" cy="42" r="9"/></g>',
+  fringe: '<path d="M30 58C24 16 96 16 90 58L85 47L76 49L68 46L58 49L48 46L38 50Z"/>',
+  bun: '<path d="M31 54C28 20 92 20 89 54C82 38 74 33 60 32C46 33 38 38 31 54Z"/>',
+  long: '<path d="M30 66C26 18 94 18 90 66C88 46 74 40 60 31C48 42 32 44 30 66Z"/>'
+};
+const face = (l, id, talk, caught) => `<svg viewBox="0 0 120 124" aria-hidden="true">
+<defs><clipPath id="h-${id}"><path d="M33 50C33 20 87 20 87 50V64C87 84 72 95 60 95S33 84 33 64Z"/></clipPath></defs>
+<g fill="${l.hair}">${BACK[l.style] || ''}</g>
+<path d="M8 124C8 104 28 100 46 97H74C92 100 112 104 112 124Z" fill="${l.top}"/><path d="M74 97C92 100 112 104 112 124H88C88 112 82 104 74 97Z" fill="#000" opacity=".16"/>
+<path d="M49 84H71V98Q60 110 49 98Z" fill="${l.skin}"/><path d="M49 90Q62 102 71 90V98Q60 110 49 98Z" fill="#7a2b1c" opacity=".22"/>
+<circle cx="32" cy="62" r="6" fill="${l.skin}"/><circle cx="88" cy="62" r="6" fill="${l.skin}"/>
+<g clip-path="url(#h-${id})"><rect width="120" height="124" fill="${l.skin}"/><path d="M78 20H100V100H58C78 90 84 60 78 20Z" fill="#7a2b1c" opacity=".14"/>
+${l.beard ? `<path d="M33 66C42 78 46 74 60 74S78 78 87 66V100H33Z" fill="${l.hair}" opacity=".32"/>` : ''}</g>
+<g fill="${l.hair}">${FRONT[l.style]}</g>
+<g fill="none" stroke="#2a0b18" stroke-width="2.4" stroke-linecap="round"><path d="M42 ${caught ? 50 : 52}q6-4 11 ${caught ? -2 : 0}M67 ${caught ? 48 : 52}q6-4 11 ${caught ? 2 : 0}"/><path d="M60 63q-4 7 1 8" stroke-width="1.8" opacity=".6"/>
+${caught ? '<path d="M52 84q8-6 16 0"/>' : talk ? '' : '<path d="M52 81q8 5 16 0"/>'}</g>
+${talk ? '<path d="M52 79H68Q66 90 60 90T52 79Z" fill="#7d1626"/>' : ''}
+<circle cx="${caught ? 51 : 48}" cy="60" r="2.8" fill="#2a0b18"/><circle cx="${caught ? 76 : 73}" cy="60" r="2.8" fill="#2a0b18"/>
+${l.glasses ? '<g fill="#fff" fill-opacity=".22" stroke="#2a0b18" stroke-width="2"><circle cx="47.500" cy="60" r="9.500"/><circle cx="72.500" cy="60" r="9.500"/><path d="M57 59h6" fill="none"/></g>' : ''}</svg>`;
+
+// ---- 状态：全部可序列化 ----
+// asked[i] 是第 i 轮选了哪题；said 是当前题已说完几个人；phase: ask | talk | accuse | done
+let S;
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const fresh = n => ({ n, order: shuffle(CASES[n].people.map(p => p.id)), flip: CASES[n].rounds.map(() => Math.random() < .5), asked: [], said: 0, phase: 'ask', who: null, line: null });
+const C = () => CASES[S.n], P = id => C().people.find(p => p.id === id), Q = i => C().rounds[i][S.asked[i]];
+let timer;
+
+function talk() {
+  clearTimeout(timer);
+  if (S.phase !== 'talk') return;
+  timer = setTimeout(() => { S.said++; if (S.said >= 4) endTalk(); draw(); talk(); }, 1700);
+}
+function endTalk() { clearTimeout(timer); S.said = 4; S.phase = S.asked.length < 3 ? 'ask' : 'accuse'; }
+
+function judge() {
+  S.phase = 'done';
+  const right = S.who === C().fake, proof = right && !!Q(S.line).flaw;
+  score.played++; score.right += right; score.proof += proof;
+  try { localStorage.setItem(KEY, JSON.stringify(score)); } catch {}
+  draw(); scrollTo({ top: 0 });
+}
+
+function draw() {
+  const c = C(), done = S.phase === 'done', talking = S.phase === 'talk', acc = S.phase === 'accuse';
+  $('no').textContent = `第 ${S.n + 1} 案，共 ${CASES.length} 案`;
+  $('score').textContent = score.played ? `审了 ${score.played} 案，抓对 ${score.right}，铁证 ${score.proof}` : '';
+  $('title').textContent = c.title;
+  $('sub').textContent = done ? c.truth : '三个真的，一个假的。问三个问题，把假的找出来。';
+  const lit = done ? c.fake : talking ? S.order[S.said] : S.who;
+  $('line').className = lit ? 'dim' : '';
+  $('line').innerHTML = S.order.map(id => { const p = P(id), caught = done && id === c.fake;
+    return `<button class="p ${id === lit ? 'on' : ''} ${caught ? 'caught' : ''}" id="p-${id}" data-who="${id}" ${acc ? `aria-pressed="${id === S.who}"` : 'disabled'}>${face(p.look, id, talking && id === lit, caught)}<b>${p.name}</b><i>${caught ? '假的' : p.job}</i></button>`; }).join('');
+
+  let h = '';
+  if (S.phase === 'ask') {
+    const r = S.asked.length, ix = S.flip[r] ? [1, 0] : [0, 1];
+    h = `<h2>${r ? `第 ${r + 1} 问，选一个` : '先问哪个？'}</h2>${r ? '' : '<p>每轮只能问一个，另一个就错过了。有的问题问不出破绽，有的真人也会说怪话。但不管怎么选，三问里至少有一处说不通。</p>'}
+      <div class="pick">${ix.map(i => `<button data-ask="${i}" id="ask-${i}">${c.rounds[r][i].q}</button>`).join('')}</div>`;
+  } else if (talking) h = `<button class="go" id="skip" data-skip>直接看完四个人的回答</button>`;
+  else if (acc) {
+    h = `<h2>${S.who ? `${P(S.who).name}哪句话露馅了？` : '谁是假的？点台上的人'}</h2>`;
+    if (S.who) h += `<div class="pick">${[0, 1, 2].map(i => `<button data-line="${i}" id="line-${i}" class="${S.line === i ? 'on' : ''}" aria-pressed="${S.line === i}">${Q(i).a[S.who]}</button>`).join('')}</div>
+      <button class="go" id="judge" data-judge ${S.line === null ? 'disabled' : ''}>宣判：${P(S.who).name}是假的</button>`;
+    else h += '<p>可以先往下翻，对比三轮的回答。</p>';
+  } else {
+    const right = S.who === c.fake, proof = right && Q(S.line).flaw;
+    h = `<h2>${proof ? '铁证，抓得漂亮' : right ? '人抓对了，证据没找对' : `冤枉了${P(S.who).name}，假的是${P(c.fake).name}`}</h2>
+      <p>${proof ? '你指的那句话，正是说不通的地方。' : right ? '你指的那句话本身没毛病，真正的破绽标在下面。' : '破绽标在下面，看看是不是本来能发现。'}</p>
+      <button class="go" id="next" data-next>${S.n + 1 < CASES.length ? '审下一案' : '从第一案重来'}</button>`;
+  }
+  $('act').innerHTML = h;
+
+  const shown = S.asked.map((_, i) => i).reverse();
+  $('log').innerHTML = (done ? shown.reverse() : shown).map(i => {
+    const q = Q(i), last = i === S.asked.length - 1, n = last && talking ? S.said + 1 : 4;
+    return `<article class="q"><h3>${q.q}</h3><dl>${S.order.slice(0, n).map(id => {
+      let cls = !done && id === S.who ? 'hi' : '', why = '';
+      if (done && id === c.fake) { cls = 'lie'; why = q.flaw ? `<b>破绽。</b>${q.flaw.why}` : '这句没有破绽，单凭它抓不到人。'; }
+      if (done && q.decoy?.who === id) why = `<b>干扰。</b>${q.decoy.why}`;
+      return `<div class="${cls}"><dt>${P(id).name}</dt><dd>${q.a[id]}</dd>${why ? `<p class="why">${why}</p>` : ''}</div>`;
+    }).join('')}</dl></article>`;
+  }).join('') + (done ? `<article class="q"><h3>你没问的三个问题</h3><dl>${[0, 1, 2].map(i => { const q = c.rounds[i][1 - S.asked[i]];
+    return `<div class="${q.flaw ? 'lie' : ''}"><dt>${q.flaw ? '有破绽' : '没破绽'}</dt><dd>${q.q}</dd>${q.flaw ? `<p class="why">${P(c.fake).name}会说：${q.a[c.fake]}</p>` : ''}</div>`; }).join('')}</dl></article>` : '')
+    + '<p style="font-size:13px;margin:28px 0 0">人物和回答都是虚构的，还没请真正做过的人核实。</p>';
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.ask) { S.asked.push(+d.ask); S.said = 0; S.phase = 'talk'; talk(); }
+  else if ('skip' in d) endTalk();
+  else if (d.who) { if (S.who !== d.who) S.line = null; S.who = d.who; }
+  else if (d.line) S.line = +d.line;
+  else if ('judge' in d) return judge();
+  else if ('next' in d) { S = fresh((S.n + 1) % CASES.length); scrollTo({ top: 0 }); }
+  draw();
+  if (b.id) $(b.id)?.focus({ preventScroll: true });
+});
+
+const start = d => { S = d?.S && CASES[d.S.n] ? d.S : fresh(0); draw(); talk(); };
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ S }));
+if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>
